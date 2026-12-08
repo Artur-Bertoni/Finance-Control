@@ -406,13 +406,12 @@ function renderWealthChart(wealthData) {
 }
 
 function goToHomepageFiltered(categoryId) {
-    const { startDate, endDate } = getPeriodDates()
-    const accountId = document.getElementById('account-input')?.value ?? ''
+    const { startDate, endDate, account } = currentFilters()
     sessionStorage.setItem('__homeFilters', JSON.stringify({
         startDate,
         endDate,
         category: String(categoryId),
-        account:  accountId,
+        account,
     }))
     navigate('/pages/HomePage.html')
 }
