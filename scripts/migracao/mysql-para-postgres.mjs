@@ -33,7 +33,8 @@ await my.query("SET time_zone = '+00:00'");
 await my.query("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ");
 await my.query("START TRANSACTION WITH CONSISTENT SNAPSHOT");
 
-const pgc = new pg.Client({ connectionString: PG_URL });
+/* PG_SSL=1: TLS ate o PostgreSQL (o do Railway usa certificado proprio, sem cadeia publica) */
+const pgc = new pg.Client({ connectionString: PG_URL, ...(process.env.PG_SSL ? { ssl: { rejectUnauthorized: false } } : {}) });
 await pgc.connect();
 
 try {
