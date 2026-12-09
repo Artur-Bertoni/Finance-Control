@@ -1,0 +1,64 @@
+# Servico "web" do Railway: serve o front (site/, sem passo de build) e repassa a api pela rede privada.
+# Para o navegador tudo continua na mesma origem: o cookie do JWT, o fluxo do Google e as chamadas
+# relativas (/api/...) seguem como eram quando o jar servia tudo.
+#
+# Variaveis (o Railway define em .railway/railway.ts; localmente, docker-compose.yml):
+#   PORT     porta deste servico (8080)
+#   API_URL  host:porta da api (no Railway, o endereco privado dela; local, host.docker.internal:8081)
+{
+	admin off
+	auto_https off
+	servers {
+		# so o proxy do Railway chega aqui: confiar no X-Forwarded-* dele leva o https e o dominio
+		# publicos ate o Spring, que monta com eles o endereco de volta do login com Google
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+(api) {
+	reverse_proxy {$API_URL:localhost:8081} {
+		# a api pode estar acordando ou trocando de deploy: espera em vez de 502
+		lb_try_duration 30s
+		lb_try_interval 500ms
+	}
+}
+
+:{$PORT:8080} {
+	@api path /api/* /oauth2/* /login/oauth2/*
+	handle @api {
+		import api
+	}
+
+	# healthcheck do Railway: nao depende da api
+	handle /saude {
+		respond "ok" 200
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+
+		redir / /pages/Login.html 302
+
+		# HTML sempre pergunta se mudou; o resto guarda 1 hora (como o Spring fazia) e depois revalida
+		@html path *.html
+		header @html Cache-Control "no-cache"
+		@estatico not path *.html
+		header @estatico Cache-Control "public, max-age=3600"
+
+		@js path *.js *.mjs
+		header @js Content-Type "text/javascript; charset=utf-8"
+		@css path *.css
+		header @css Content-Type "text/css; charset=utf-8"
+
+		header {
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy strict-origin-when-cross-origin
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			-Server
+		}
+
+		file_server
+	}
+}

@@ -1,0 +1,10 @@
+{
+  "name": "finance-control-migracao",
+  "private": true,
+  "type": "module",
+  "description": "Copia unica dos dados do MySQL antigo para o PostgreSQL (dez/2026)",
+  "dependencies": {
+    "mysql2": "^3.11.0",
+    "pg": "^8.13.0"
+  }
+}

@@ -1,0 +1,3 @@
+target
+*.log
+src/main/resources/application-dev.properties

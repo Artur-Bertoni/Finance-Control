@@ -13,7 +13,7 @@ Iniciado em 2023/2 como projeto da cadeira de Implementação de Aplicações Es
 | Backend | Java + Spring Boot (virtual threads) | 25 / 4.1.x |
 | Serialização JSON | Jackson | 3.x |
 | Persistência | Spring Data JPA + Hibernate | 7.x |
-| Banco de dados | MySQL | 8.0 |
+| Banco de dados | PostgreSQL | 17/18 |
 | Migrações | Liquibase | - |
 | Segurança | Spring Security + JWT (jjwt, stateless) + OAuth2 (Google) | jjwt 0.13 |
 | Cache | Spring Cache + Caffeine | - |
@@ -25,86 +25,32 @@ Iniciado em 2023/2 como projeto da cadeira de Implementação de Aplicações Es
 | Gráficos | Chart.js | - |
 | Datas | Flatpickr | - |
 | Ícones / fontes | Phosphor Icons + Inter + flag-icons | - |
-| Deploy (produção) | Railway - 1 serviço web (Spring serve front + API) + MySQL | - |
-| Proxy (dev local) | Node.js | - |
-| Proxy / TLS (self-host) | Nginx | alpine |
+| Deploy (produção) | Railway, infraestrutura em código (`.railway/railway.ts`): web (Caddy) + api + tarefas (cron) + PostgreSQL | - |
+| Servidor do front | Caddy (sem build: serve `web/site` e repassa a api) | 2 |
 | Build | Maven | 3.9 |
-| Testes | JUnit 5 + Spring Boot Test + H2 + JaCoCo | - |
+| Testes | JUnit 5 + Spring Boot Test + H2 (modo PostgreSQL) + JaCoCo; teste de fumaça da composição no CI | - |
 
 ---
 
 ## Pré-requisitos
 
-### Para rodar com Docker (recomendado)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) com Docker Compose
-
-### Para rodar localmente (debug)
-- [JDK 25](https://adoptium.net/pt-BR/temurin/releases?version=25&os=any&arch=any)
-- [Maven 3.9+](https://maven.apache.org/download.cgi)
-- [Docker](https://www.docker.com/products/docker-desktop/)
-- [Node.js 24.x](https://nodejs.org/pt-br/download)
-
----
-
-## Rodando com Docker
-
-> **Produção roda no Railway** (1 serviço web + MySQL) - ver [Deploy em produção](#deploy-em-produção).
-> A stack `docker-compose` abaixo (`db` + `api` + `web`/Nginx com TLS) é a opção de **self-host**
-> em VPS própria. Para desenvolver no dia a dia, use [Rodando localmente](#rodando-localmente-com-debug),
-> que sobe só o banco via Docker.
-
-O `docker-compose.yml` lê as variáveis de um arquivo `.env` na raiz do projeto (não versionado). Crie-o com as chaves abaixo:
-
-```dotenv
-DB_NAME=finance-control
-DB_USER=user
-DB_PASSWORD=troque-esta-senha
-DB_ROOT_PASSWORD=troque-esta-senha-root
-JWT_SECRET=chave-base64-de-32-bytes-ou-mais
-APP_BASE_URL=https://seu-dominio.com
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-BREVO_API_KEY=
-```
-
-```bash
-docker compose up --build
-```
-
-Para parar:
-```bash
-docker compose down
-```
-
-Para destruir os dados do banco também:
-```bash
-docker compose down -v
-```
-
-> Na primeira execução o esquema é criado automaticamente pelo Liquibase na subida do backend.
-
----
-
-## Versionamento de banco de dados
-
-O projeto usa Liquibase para migrar o banco automaticamente. Os changelogs SQL ficam em:
-
-- `backend/src/main/resources/db/db.changelog-master.xml`
-- `backend/src/main/resources/db/changelog/*.sql`
-
-Isso garante que as alterações de esquema sejam aplicadas na inicialização do backend e que cada changeset seja executado apenas uma vez.
+- [JDK 25](https://adoptium.net/pt-BR/temurin/releases?version=25&os=any&arch=any) e [Maven 3.9+](https://maven.apache.org/download.cgi)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) com Docker Compose (PostgreSQL e o Caddy do front)
+- [Node.js 22+](https://nodejs.org/pt-br/download) só para o teste de fumaça (`scripts/teste-api`)
 
 ---
 
 ## Rodando localmente (com debug)
 
-### 1. Subir apenas o banco de dados
+### 1. Subir o banco e o front
 
 ```bash
-docker compose up db -d
+docker compose up -d
 ```
 
-O MySQL ficará disponível em `localhost:3306` com as credenciais:
+Sobe o **PostgreSQL** em `localhost:5432` e o **Caddy** do front em **http://localhost:8080**, que serve
+`web/site` (montado: editar HTML, JS ou CSS vale no F5) e repassa `/api`, `/oauth2` e `/login/oauth2` para a api
+na porta 8081. É a mesma composição da produção.
 
 | Propriedade | Valor |
 |---|---|
@@ -116,19 +62,12 @@ O MySQL ficará disponível em `localhost:3306` com as credenciais:
 
 O backend sobe com o perfil `dev` por padrão e precisa de `JWT_SECRET` e das credenciais do Google (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`), que não têm valor padrão. Forneça-as de uma destas formas (ambas ignoradas pelo Git):
 
-- um arquivo `.env` na raiz do projeto ou em `backend/` - é carregado automaticamente pelo `DotenvEnvironmentPostProcessor`;
-- ou `backend/src/main/resources/application-dev.properties` com as propriedades equivalentes (`app.jwt.secret`, `spring.security.oauth2.client.registration.google.*`, `app.mail.brevo.api-key`).
+- um arquivo `.env` na raiz do projeto ou em `api/` - é carregado automaticamente pelo `DotenvEnvironmentPostProcessor`;
+- ou `api/src/main/resources/application-dev.properties` com as propriedades equivalentes (`spring.datasource.url=jdbc:postgresql://localhost:5432/finance-control`, `app.jwt.secret`, `spring.security.oauth2.client.registration.google.*`, `app.mail.brevo.api-key`).
 
 Sem `BREVO_API_KEY` o sistema funciona, mas não envia e-mails (verificação de cadastro, avisos de prazo).
 
-### 3. Compilar o backend
-
-```bash
-cd backend
-mvn clean compile
-```
-
-### 4. Iniciar o backend em modo debug
+### 3. Iniciar o backend em modo debug
 
 **VS Code** - crie `.vscode/launch.json`:
 ```json
@@ -147,73 +86,127 @@ mvn clean compile
 ```
 Pressione `F5`.
 
-**IntelliJ IDEA** - abra a pasta `backend/`, localize `FinanceControlApplication.java` e clique no ícone de debug ao lado do método `main`.
+**IntelliJ IDEA** - abra a pasta `api/`, localize `FinanceControlApplication.java` e clique no ícone de debug ao lado do método `main`.
 
-O backend sobe em: **http://localhost:8081**
-
-### 5. Subir o servidor proxy do frontend
-
-O frontend usa caminhos relativos como `/api/` e `/pages/`. O `proxy-server.js` serve os arquivos estáticos e faz proxy das chamadas de API para o backend:
-
-```bash
-# na raiz do projeto
-node proxy-server.js
-```
-
-Acesse em: **http://localhost:8080**
+Ou pelo terminal: `cd api && mvn spring-boot:run`. O backend sobe em **http://localhost:8081**; o site fica em **http://localhost:8080**.
+Na máquina a api também roda as tarefas agendadas por conta própria (`app.agendador.ativo` vale `true`).
 
 ### Resumo do fluxo local
 
 ```
-Browser :8080  →  proxy-server.js  →  /api/*  →  Spring Boot :8081  →  MySQL :3306
-                                   →  /*      →  frontend/ (arquivos estáticos)
+Browser :8080  →  Caddy (docker)  →  /api, /oauth2, /login/oauth2  →  Spring Boot :8081  →  PostgreSQL :5432
+                                  →  o resto                       →  web/site (arquivos estáticos)
 ```
+
+### Testes
+
+```bash
+mvn -f api/pom.xml test                                # JUnit (H2 em modo PostgreSQL)
+BASE=http://localhost:8080 node scripts/teste-api/teste.mjs   # fumaça contra a api de verdade, pelo Caddy
+```
+
+O teste de fumaça cria um usuário novo a cada execução (cadastro, login, contas, lançamentos, metas, orçamento,
+dashboard, conquistas, exportação PDF/Excel) e confere o que é do Caddy (redirecionamentos e o retorno do login
+com Google pelo endereço público). O CI (`.github/workflows/testes.yml`) roda os dois a cada push na `main`,
+com a api num PostgreSQL de verdade e o Hibernate validando o esquema.
+
+---
+
+## Versionamento de banco de dados
+
+O Liquibase migra o banco na subida da api. Os changelogs ficam em
+`api/src/main/resources/db/changelog/*.sql` (lista em `db.changelog-master.xml`), e cada changeset roda uma vez só.
+
+O primeiro, `20261209-0-base-postgres.sql`, é o esquema inteiro em PostgreSQL: o estado final das 39 migrações
+de MySQL (que ficam no histórico do Git). Migração nova é um arquivo novo, com data, nessa pasta.
 
 ---
 
 ## Deploy em produção
 
-O sistema roda no **Railway**, com **um serviço web + o banco gerenciado**:
+O sistema roda no **Railway**, num projeto `Finance Control` com quatro serviços:
 
-- **web** - buildado a partir de `Dockerfile.railway`: o Maven empacota o backend e copia `frontend/` para `resources/static`; assim o **Spring Boot serve o frontend e a API no mesmo processo** (escuta na porta `$PORT` injetada pelo Railway; o TLS é terminado na borda do Railway, sem Nginx).
-- **MySQL** - banco gerenciado (plugin do Railway).
+| Serviço | Pasta | O que é | Público |
+|---|---|---|---|
+| `web` | [`web/`](web/) | O front (`web/site`, sem build) servido por Caddy, que repassa `/api`, `/oauth2` e `/login/oauth2` para a api | `finance-control-prd.up.railway.app` |
+| `api` | [`api/`](api/) | Spring Boot. Aplica o Liquibase na subida | não (só rede privada) |
+| `tarefas` | [`api/`](api/) | O mesmo jar com `APP_MODO=tarefas`, disparado pelo cron do Railway: roda as tarefas do dia e sai | não |
+| `Postgres` | — | Banco, template oficial do Railway | porta via proxy TCP (DBeaver) |
 
-### Configuração
+```
+navegador ──https──▶ web (Caddy) ──┬── /api, /oauth2, /login/oauth2 ──▶ api (Spring) ──▶ Postgres
+                                   └── o resto: web/site                              ▲
+                     cron do Railway ──▶ tarefas (mesmo jar, sai ao terminar) ────────┘
+```
 
-1. Conecte o repositório Git ao serviço **web** e aponte o Dockerfile para `Dockerfile.railway`.
-2. Defina as variáveis de ambiente no painel do serviço web (não há `.env` em produção): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` e, para e-mail, `BREVO_API_KEY` (opcionais: `MAIL_FROM`, `MAIL_FROM_NAME`, `JWT_EXPIRATION_DAYS`, `DB_POOL_SIZE`). O e-mail usa a API HTTP do Brevo porque o Railway bloqueia SMTP de saída. Use o **hostname interno** do MySQL (`*.railway.internal`) em `DB_HOST` para evitar a latência do proxy público.
-3. Cada push na branch dispara um novo deploy.
+**Todo push na `main` é deploy**, e cada serviço só redeploya quando a pasta dele muda: mexer na tela não
+reinicia a JVM. A api, o web e o Postgres dormem quando ninguém usa (o primeiro acesso depois disso demora
+alguns segundos a mais, com a JVM acordando); as tarefas não dependem da api ligada.
+
+### Tarefas agendadas
+
+| Tarefa | Horário (Brasília) |
+|---|---|
+| Parcelas que vencem (`InstallmentMaturationScheduler`) | 0h10 |
+| Lembrete semanal por e-mail (`EmailScheduler`) | 8h |
+| Avisos de metas (`GoalNotificationScheduler`) | 8h30 |
+| Aprendizado do Finny (`FinnyLearningScheduler`) | segunda, 9h |
+
+O cron do serviço `tarefas` (`0,10,30 3,11,12 * * *`, em UTC) dispara algumas vezes nesses períodos. A cada
+disparo o `ExecutorDeTarefas` roda o que já passou da hora e ainda não rodou no dia (anotado em
+`tarefa_execucao`) e sai: disparo repetido não roda nada duas vezes, e um disparo que falhe é coberto pelo
+seguinte. Na máquina, as mesmas tarefas rodam dentro da api pelos `@Scheduled`.
+
+### A infraestrutura está no repositório
+
+[`.railway/railway.ts`](.railway/railway.ts) declara serviços, origem no GitHub, Dockerfile, healthcheck,
+cron, sleep e variáveis. Ele é aplicado pela CLI, não pelo push:
+
+```bash
+cd .railway && npm install && cd ..
+railway login
+railway link            # projeto Finance Control, ambiente production
+railway config plan     # mostra o que vai mudar, sem mudar
+railway config apply
+```
+
+> **No Windows**, o pacote `railway/iac` confere a versão da CLI chamando `railway` sem shell, e o
+> `railway.cmd` do npm não roda assim. Antes do `plan` e do `apply`, uma vez por terminal:
+> `$env:_ = "$env:APPDATA\npm\node_modules\@railway\cli\bin\railway.exe"`
+
+Ficam fora do arquivo: o **domínio** (no painel, no serviço `web`, porta 8080) e os **segredos**, gravados
+direto na `api` e no `tarefas` (o arquivo os declara com `preserve()`): `JWT_SECRET`, `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET` e `BREVO_API_KEY`. Para trocar um, nos dois serviços:
+
+```bash
+echo "novo-valor" | railway variable set JWT_SECRET --stdin --service api
+echo "novo-valor" | railway variable set JWT_SECRET --stdin --service tarefas
+```
+
+O e-mail usa a API HTTP do Brevo porque o Railway bloqueia SMTP de saída. No Google Cloud, o endereço de
+retorno do login continua `https://finance-control-prd.up.railway.app/login/oauth2/code/google`.
 
 ### Otimizações de performance ativas
 
-- **gzip** via Spring (`server.compression`) - a borda do Railway não comprime, então é isto que reduz CSS/JS/JSON/locales no primeiro carregamento.
-- **Cache de estáticos** (`spring.web.resources.cache`, `max-age` 1h) com revalidação 304 por `Last-Modified`.
-- **JVM** (`Dockerfile.railway`): `MaxRAMPercentage`, `SerialGC` e `TieredStopAtLevel=1` para menor uso de memória e cold start mais rápido em 1 vCPU.
+- **gzip/zstd** no Caddy para o front e `server.compression` na api para o JSON.
+- **Cache de estáticos**: `max-age` de 1 hora para JS, CSS, fontes e imagens; HTML sempre revalida (`no-cache`).
+- **JVM** (`api/Dockerfile`): `MaxRAMPercentage`, `SerialGC` e `TieredStopAtLevel=1` para menor uso de memória e cold start mais rápido em 1 vCPU.
 - **Backend**: cache de leitura com Caffeine (TTL 10–30 min), `open-in-view=false`, pool HikariCP dimensionado e virtual threads (`spring.threads.virtual.enabled`).
 
-> Boa parte da lentidão percebida em planos pequenos vem de fatores de infra, não do código: se o **App Sleeping** estiver ativo, a instância hiberna e o **cold start da JVM** torna o primeiro acesso lento - desative o sleeping (ou use um plano sem hibernação). Garanta também que **web e MySQL estejam na mesma região**.
-
-### Acessar o banco de produção (Railway CLI)
-
-O MySQL não fica exposto publicamente. Use o CLI do Railway a partir da raiz do projeto:
+### Acessar o banco de produção
 
 ```bash
-npm i -g @railway/cli      # instala o CLI (uma vez)
-railway login
-railway link               # vincula a pasta ao projeto Railway
-railway connect MySQL      # abre uma sessão mysql no banco de produção
+railway connect Postgres      # abre um psql no banco de produção
 ```
 
-> Para um cliente gráfico (DBeaver/MySQL Workbench), copie as variáveis de conexão do serviço MySQL no painel do Railway (TCP proxy público) e conecte com elas.
+Para um cliente gráfico (DBeaver), use as variáveis de conexão pública do serviço `Postgres` no painel do Railway (proxy TCP).
 
-### Self-host alternativo (VPS com Docker)
+### A troca de MySQL para PostgreSQL (dez/2026)
 
-Como alternativa ao Railway, dá para auto-hospedar com a stack `docker-compose` (Nginx + TLS):
-
-1. **Variáveis** - preencha o `.env` (ver [Rodando com Docker](#rodando-com-docker)).
-2. **Domínio e TLS** - em `nginx.conf`, troque `seu-dominio.com` e emita o certificado: `sudo certbot --nginx -d seu-dominio.com` (o volume `/etc/letsencrypt` já é montado no container `web`).
-3. **Suba** - `docker compose up --build -d`.
-4. **Banco** - o MySQL é publicado só no loopback (`127.0.0.1:3306`); acesse-o por túnel SSH, ex.: `ssh -N -L 3307:127.0.0.1:3306 usuario@servidor`, e conecte um cliente em `127.0.0.1:3307`.
+Os dados foram copiados uma vez com [`scripts/migracao/mysql-para-postgres.mjs`](scripts/migracao/mysql-para-postgres.mjs):
+lê o MySQL num instantâneo só, grava tudo numa transação do PostgreSQL, converte `tinyint(1)` em booleano, acerta
+os contadores de id e confere a contagem de cada tabela. Antes, foi ensaiado comparando, usuário por usuário, as
+respostas da api antiga (MySQL) e da nova (PostgreSQL): idênticas.
 
 ---
 
@@ -232,9 +225,10 @@ O banco inicia vazio (sem usuários). Para acessar o sistema:
 
 ```
 Finance-Control/
-├── backend/                        # Aplicação Spring Boot
+├── .railway/railway.ts             # Serviços, cron, sleep e variáveis do Railway (IaC)
+├── api/                            # Aplicação Spring Boot (serviços "api" e "tarefas")
 │   ├── src/main/java/com/financecontrol/
-│   │   ├── config/                 # Segurança (JWT, OAuth2), cache, async, i18n, web, carga do .env
+│   │   ├── config/                 # Segurança (JWT, OAuth2), cache, async, agendador, i18n, carga do .env
 │   │   ├── controller/             # Endpoints REST
 │   │   ├── dto/
 │   │   │   ├── request/            # Payloads de entrada
@@ -243,42 +237,35 @@ Finance-Control/
 │   │   ├── enums/                  # Enumerações (tipos de conta, transação, metas…)
 │   │   ├── exception/              # Exceções customizadas + GlobalExceptionHandler
 │   │   ├── repository/             # Interfaces Spring Data JPA
-│   │   └── service/                # Regras de negócio (statement/, report/, finny/…)
+│   │   └── service/                # Regras de negócio (statement/, report/, finny/…) e ExecutorDeTarefas
 │   ├── src/main/resources/
 │   │   ├── application.properties  # Configurações da aplicação (lidas de variáveis de ambiente)
-│   │   ├── db/                     # Changelogs Liquibase
+│   │   ├── db/                     # Changelogs Liquibase (PostgreSQL)
 │   │   ├── messages*.properties    # Mensagens i18n do backend (pt/en/es)
 │   │   └── templates/              # Templates de e-mail
-│   ├── Dockerfile                  # [self-host] Imagem do backend usada pelo docker-compose
+│   ├── Dockerfile                  # Imagem da api e do serviço tarefas
 │   └── pom.xml
 │
-├── frontend/                       # SPA (shell + fragmentos HTML por rota)
-│   ├── pages/
-│   │   ├── AppShell.html           # Shell da SPA (roteamento por hash: #/dashboard…)
-│   │   ├── Login.html / Register.html / Dashboard.html / …
-│   │   ├── crud/                   # Fragmentos de formulário (criar/editar)
-│   │   ├── lists/                  # Fragmentos de listagem
-│   │   ├── views/                  # Fragmentos de detalhe
-│   │   └── admin/                  # Telas administrativas (ex.: feedbacks)
-│   ├── js/
-│   │   ├── AppShell.js             # Roteador da SPA + injeção de sidebar/conteúdo
-│   │   ├── ThemeManager.js         # Dark/light mode
-│   │   ├── components/             # Componentes reutilizáveis (Sidebar, Mascot, selects…)
-│   │   ├── modals/                 # Modais (confirmação, quick add, conflitos, loading)
-│   │   ├── icons/                  # Biblioteca de ícones SVG inline
-│   │   ├── class/                  # Wrappers de entidades (AccountClass, etc.)
-│   │   ├── admin/                  # Lógica das telas administrativas
-│   │   └── utils/                  # Funções utilitárias compartilhadas
-│   ├── locales/                    # Traduções i18n (pt.json, en.json, es.json)
-│   ├── styles/                     # styles.css + fontes (Phosphor, Inter)
-│   ├── vendor/                     # Bibliotecas locais (jQuery, Chart.js, Flatpickr, flag-icons)
-│   ├── utils/                      # Funções compartilhadas do frontend
-│   └── images/                     # Assets estáticos
+├── web/                            # Serviço "web"
+│   ├── Caddyfile                   # Proxy da api, redirecionamentos, cache e cabeçalhos
+│   ├── Dockerfile                  # Caddy com site/ dentro (sem build)
+│   └── site/                       # SPA (shell + fragmentos HTML por rota)
+│       ├── pages/
+│       │   ├── AppShell.html       # Shell da SPA (roteamento por hash: #/dashboard…)
+│       │   ├── Login.html / Register.html / Dashboard.html / …
+│       │   ├── crud/ lists/ views/ admin/
+│       ├── js/                     # AppShell.js, ThemeManager.js, components/, modals/, icons/, class/, admin/, utils/
+│       ├── locales/                # Traduções i18n (pt.json, en.json, es.json)
+│       ├── styles/                 # styles.css + fontes (Phosphor, Inter)
+│       ├── vendor/                 # Bibliotecas locais (jQuery, Chart.js, Flatpickr, flag-icons)
+│       ├── utils/                  # Funções compartilhadas do frontend
+│       └── images/                 # Assets estáticos
 │
-├── Dockerfile.railway              # Build de produção (Railway): Spring serve front + API
-├── docker-compose.yml              # [self-host] Stack Docker (db + api + nginx/TLS)
-├── nginx.conf                      # [self-host] Nginx: TLS, gzip, HTTP/2, cache, proxy /api
-└── proxy-server.js                 # Servidor proxy Node.js (desenvolvimento local)
+├── scripts/
+│   ├── teste-api/teste.mjs         # Teste de fumaça da composição (CI)
+│   └── migracao/                   # Cópia única MySQL -> PostgreSQL (dez/2026)
+├── .github/workflows/testes.yml    # CI: JUnit + composição
+└── docker-compose.yml              # PostgreSQL + Caddy para desenvolver na máquina
 ```
 
 ### Endpoints disponíveis

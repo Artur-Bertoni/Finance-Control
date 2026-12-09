@@ -1,0 +1,101 @@
+# A cada push e pull request na main:
+# - junit: os testes do backend (H2 em modo PostgreSQL).
+# - composicao: a api de verdade num PostgreSQL de verdade (o Liquibase aplica o esquema e o Hibernate
+#   valida cada coluna contra as entidades), o Caddy do servico web na frente, o teste de fumaca pelo
+#   Caddy (inclusive o retorno do login com Google pelo endereco publico) e um disparo do modo tarefas.
+# Nenhum dos dois precisa de segredo nem de servico externo.
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  junit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Testes do backend
+        run: mvn -B -f api/pom.xml test
+
+  composicao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: finance-control
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U user -d finance-control" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: finance-control
+      DB_USER: user
+      DB_PASSWORD: test
+      JWT_SECRET: dGVzdGUtZG8tY2ktdGVzdGUtZG8tY2ktdGVzdGUtZG8tY2ktdGVzdGU=
+      GOOGLE_CLIENT_ID: teste-ci
+      GOOGLE_CLIENT_SECRET: teste-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Empacotar a api
+        run: mvn -B -f api/pom.xml -DskipTests package
+      - name: Subir a api no PostgreSQL (esquema validado contra as entidades)
+        run: |
+          PORT=8081 APP_AGENDADOR_ATIVO=false SPRING_JPA_HIBERNATE_DDL_AUTO=validate \
+            nohup java -jar api/target/finance-control-1.0.0.jar > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 90); do
+            curl -sf http://127.0.0.1:8081/actuator/health > /dev/null && exit 0
+            sleep 1
+          done
+          echo "a api nao subiu"; cat "$RUNNER_TEMP/api.log"; exit 1
+      - name: Subir o web (Caddy) na frente da api
+        run: |
+          docker build -t fc-web web
+          docker run -d --name web --network host -e PORT=8124 -e API_URL=127.0.0.1:8081 fc-web
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8124/saude > /dev/null && exit 0
+            sleep 1
+          done
+          echo "o web nao subiu"; docker logs web; exit 1
+      - name: Teste de fumaca (pelo Caddy)
+        run: BASE=http://127.0.0.1:8124 node scripts/teste-api/teste.mjs
+      - name: Modo tarefas (roda o que esta na hora e sai com codigo 0)
+        run: |
+          APP_MODO=tarefas APP_AGENDADOR_ATIVO=false SPRING_MAIN_WEB_APPLICATION_TYPE=none SPRING_LIQUIBASE_ENABLED=false \
+            timeout 180 java -jar api/target/finance-control-1.0.0.jar > "$RUNNER_TEMP/tarefas.log" 2>&1
+          grep -E "Tarefas: [0-9]+ rodaram" "$RUNNER_TEMP/tarefas.log"
+      - name: Logs
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/api.log" || true
+          cat "$RUNNER_TEMP/tarefas.log" || true
+          docker logs web || true

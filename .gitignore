@@ -1,5 +1,5 @@
 # ── Maven ────────────────────────────────────────────────────────────────────
-backend/target/
+api/target/
 
 # ── IntelliJ IDEA ─────────────────────────────────────────────────────────────
 .idea/
@@ -16,7 +16,7 @@ node_modules/
 # ── Variáveis de ambiente ─────────────────────────────────────────────────────
 .env
 .env.*
-backend/src/main/resources/application-dev.properties
+api/src/main/resources/application-dev.properties
 
 # ── Logs ─────────────────────────────────────────────────────────────────────
 *.log
