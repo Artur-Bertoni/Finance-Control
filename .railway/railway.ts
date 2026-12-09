@@ -1,4 +1,4 @@
-import { defineRailway, github, mysql, postgres, preserve, project, ref, service } from "railway/iac";
+import { defineRailway, github, postgres, preserve, project, ref, service } from "railway/iac";
 
 // Aplicado pela CLI, nao pelo push (ver README, "Deploy no Railway"):
 //   railway config plan     mostra o que vai mudar, sem mudar
@@ -8,11 +8,6 @@ import { defineRailway, github, mysql, postgres, preserve, project, ref, service
 const REPOSITORIO = "Artur-Bertoni/Finance-Control";
 const DOMINIO = "finance-control-prd.up.railway.app";
 const REGIAO = "us-east4-eqdc4a";
-
-// Enquanto o servico antigo (Finance-Control, que servia tudo pelo Dockerfile.railway) e o MySQL ainda
-// existem. Declarados exatamente como estao, para o plan nao propor apaga-los antes da troca terminar.
-// Depois de conferida a troca, vira false e o apply (com --confirm-destructive) remove os dois.
-const TRANSICAO = true;
 
 const codigo = (pasta: string) => github(REPOSITORIO, { branch: "main", rootDirectory: pasta });
 
@@ -108,21 +103,8 @@ export default defineRailway(() => {
     },
   });
 
-  const antigos = TRANSICAO
-    ? [
-        mysql("MySQL", { region: REGIAO }),
-        service("Finance-Control", {
-          source: github(REPOSITORIO, { branch: "main" }),
-          build: { builder: "DOCKERFILE" as const, dockerfilePath: "/Dockerfile.railway" },
-          env: Object.fromEntries(["APP_BASE_URL", "BREVO_API_KEY", "DB_HOST", "DB_NAME", "DB_PASSWORD", "DB_PORT",
-            "DB_USER", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "JWT_SECRET", "MAIL_PASSWORD", "MAIL_USERNAME"]
-            .map(k => [k, preserve()])),
-        }),
-      ]
-    : [];
-
   return project("Finance Control", {
     environments: ["production"],
-    resources: [banco, api, tarefas, web, ...antigos],
+    resources: [banco, api, tarefas, web],
   });
 });
